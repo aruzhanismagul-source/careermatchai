@@ -1,0 +1,2003 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CareerMatch AI — ИИ-анализ резюме студентов и вакансий hh.ru</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- PDF.js & Mammoth.js для реального парсинга PDF и DOCX в браузере -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+    <!-- docx.js для генерации полноценных документов Microsoft Word (.docx) -->
+    <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
+    <script>
+        if (window.pdfjsLib) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        hh: {
+                            red: '#D6001C',
+                            dark: '#191919',
+                            blue: '#0070FF',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #F3F5F9;
+        }
+        .circle-progress {
+            transition: stroke-dashoffset 0.85s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.35s ease;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #F1F5F9;
+            border-radius: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #CBD5E1;
+            border-radius: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94A3B8;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- Всплывающие уведомления -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Шапка сайта (Header) -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-2xs">
+        <div class="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+            <!-- Бренд -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-600 flex items-center justify-center text-white shadow-md shadow-indigo-200 shrink-0">
+                    <i data-lucide="sparkles" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-extrabold text-xl tracking-tight text-slate-900">CareerMatch <span class="text-indigo-600">AI</span></span>
+                        <span id="source-status-pill" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                            <span id="source-status-text">dev.hh.ru + База hh.kz &amp; hh.ru</span>
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-500 hidden sm:block">Интеллектуальный подбор стажировок и Junior-вакансий для студентов с точным AI-скорингом</p>
+                </div>
+            </div>
+
+            <!-- Действия в шапке -->
+            <div class="flex flex-wrap items-center gap-2">
+                <button onclick="refreshTenVacancies()" id="header-refresh-btn" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[#D6001C] hover:bg-rose-700 text-white transition-all cursor-pointer shadow-2xs">
+                    <i data-lucide="refresh-cw" id="header-refresh-icon" class="w-3.5 h-3.5"></i>
+                    <span>Обновить 10 вакансий с hh.ru</span>
+                </button>
+
+                <button onclick="openModal('kt3-modal')" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-all cursor-pointer">
+                    <i data-lucide="file-text" class="w-3.5 h-3.5 text-indigo-600"></i>
+                    <span>О проекте / Промпт (КТ 3)</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Полоса прогресса шагов -->
+    <div class="bg-white border-b border-slate-200/80">
+        <div class="max-w-[1480px] mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2 sm:gap-5">
+                <div id="step-badge-1" class="flex items-center gap-1.5 font-semibold text-indigo-600">
+                    <span class="w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center text-[11px] font-bold">1</span>
+                    <span>Резюме студента</span>
+                </div>
+                <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-300"></i>
+                <div id="step-badge-2" class="flex items-center gap-1.5 font-medium text-slate-500">
+                    <span class="w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-[11px] font-bold">2</span>
+                    <span>10 актуальных вакансий hh.ru</span>
+                </div>
+                <i data-lucide="chevron-right" class="w-3.5 h-3.5 text-slate-300"></i>
+                <div id="step-badge-3" class="flex items-center gap-1.5 font-medium text-slate-500">
+                    <span class="w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-[11px] font-bold">3</span>
+                    <span>ИИ-оценка (%) и Cover Letter</span>
+                </div>
+            </div>
+            <div class="text-[11px] text-slate-500">
+                Модель оценки: <span class="font-semibold text-slate-700">50% Hard Skills + 30% Опыт и проекты + 20% Образование и формат</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Основной 3-колоночный интерфейс -->
+    <main class="flex-1 max-w-[1480px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- КОЛОНКА 1: РЕЗЮМЕ СТУДЕНТА (4 колонки) -->
+            <section class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
+                <div class="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-8 h-8 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center">
+                            <i data-lucide="user-check" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <h2 class="font-bold text-slate-900 text-sm sm:text-base">Шаг 1. Резюме студента</h2>
+                            <p class="text-xs text-slate-500">Загрузите PDF/DOCX/TXT или выберите профиль</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="p-4 sm:p-5 space-y-4">
+                    <!-- 4 кнопки быстрой подстановки демо-резюме студентов -->
+                    <div>
+                        <label class="block text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-2">Демо-резюме студентов (в 1 клик):</label>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <button onclick="loadSampleResume('frontend')" class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold border border-indigo-200/80 transition-all cursor-pointer text-left">
+                                <i data-lucide="code-2" class="w-3.5 h-3.5 shrink-0"></i>
+                                <span class="truncate">Frontend / React</span>
+                            </button>
+                            <button onclick="loadSampleResume('python')" class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold border border-emerald-200/80 transition-all cursor-pointer text-left">
+                                <i data-lucide="cpu" class="w-3.5 h-3.5 shrink-0"></i>
+                                <span class="truncate">Python / Data / AI</span>
+                            </button>
+                            <button onclick="loadSampleResume('qa')" class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-semibold border border-sky-200/80 transition-all cursor-pointer text-left">
+                                <i data-lucide="bug" class="w-3.5 h-3.5 shrink-0"></i>
+                                <span class="truncate">QA Manual / Аналитик</span>
+                            </button>
+                            <button onclick="loadSampleResume('smm')" class="flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold border border-amber-200/80 transition-all cursor-pointer text-left">
+                                <i data-lucide="megaphone" class="w-3.5 h-3.5 shrink-0"></i>
+                                <span class="truncate">SMM / Бизнес-ассистент</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Dropzone для загрузки PDF / DOCX / TXT -->
+                    <div id="drop-zone" onclick="document.getElementById('resume-file-input').click()" class="border-2 border-dashed border-slate-300 hover:border-indigo-500 bg-slate-50/70 hover:bg-indigo-50/30 rounded-2xl p-3.5 text-center cursor-pointer transition-all group">
+                        <input type="file" id="resume-file-input" class="hidden" accept=".txt,.pdf,.docx" onchange="handleFileUpload(event)">
+                        <div class="w-9 h-9 rounded-full bg-white shadow-2xs border border-slate-200 flex items-center justify-center mx-auto mb-1.5 group-hover:scale-105 transition-transform">
+                            <i data-lucide="upload-cloud" class="w-4 h-4 text-indigo-600"></i>
+                        </div>
+                        <p class="text-xs font-semibold text-slate-700">Загрузить файл резюме (.pdf, .docx, .txt)</p>
+                        <p class="text-[11px] text-slate-400 mt-0.5">Мгновенное извлечение текста в браузере (PDF.js / Mammoth.js)</p>
+                        <div id="uploaded-file-badge" class="hidden mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-medium">
+                            <i data-lucide="file-check" class="w-3.5 h-3.5"></i>
+                            <span id="uploaded-file-name">resume.pdf</span>
+                        </div>
+                    </div>
+
+                    <!-- Текстовый редактор резюме -->
+                    <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label for="resume-text" class="text-xs font-semibold text-slate-700">Текст резюме студента:</label>
+                            <button onclick="clearResume()" class="text-xs text-slate-400 hover:text-rose-600 font-medium transition-colors cursor-pointer">Очистить</button>
+                        </div>
+                        <textarea id="resume-text" rows="10" oninput="onResumeInput()" placeholder="Загрузите файл выше или вставьте текст резюме: ВУЗ, курс, навыки (Python, JS, React, SQL, Figma, QA, SMM...), пет-проекты, стажировки, языки..." class="w-full rounded-xl border border-slate-200 bg-slate-50/50 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 p-3 text-xs sm:text-sm text-slate-700 leading-relaxed transition-all outline-none custom-scrollbar"></textarea>
+                    </div>
+
+                    <!-- Бейджи распознанных навыков -->
+                    <div id="detected-skills-box" class="hidden bg-slate-50 rounded-xl p-3 border border-slate-200/80">
+                        <div class="flex items-center justify-between mb-1.5">
+                            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Распознанные навыки студента:</span>
+                            <span id="resume-word-count" class="text-[11px] text-slate-400">0 слов</span>
+                        </div>
+                        <div id="student-skill-tags" class="flex flex-wrap gap-1.5"></div>
+                    </div>
+
+                    <!-- Кнопка пакетного ранжирования всех 10 вакансий -->
+                    <button onclick="rankAllDisplayedVacancies()" id="rank-all-btn" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-bold text-xs sm:text-sm shadow-md shadow-indigo-200 transition-all flex items-center justify-center gap-2 cursor-pointer">
+                        <i data-lucide="zap" class="w-4 h-4 text-amber-300"></i>
+                        <span>Подобрать лучшие из 10 вакансий</span>
+                    </button>
+                </div>
+            </section>
+
+            <!-- КОЛОНКА 2: ВАКАНСИИ С HH.RU / HH.KZ (4 колонки) -->
+            <section class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
+                <div class="p-4 sm:p-5 border-b border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="w-8 h-8 rounded-xl bg-[#D6001C] text-white flex items-center justify-center font-extrabold text-sm shadow-2xs shrink-0">
+                            hh
+                        </div>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2">
+                                <h2 class="font-bold text-slate-900 text-sm sm:text-base truncate">Шаг 2. Вакансии hh.ru</h2>
+                                <span id="vacancies-count-badge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-[#D6001C] shrink-0">10</span>
+                            </div>
+                            <p id="hh-subtitle-status" class="text-xs text-slate-500 truncate">Показаны 10 случайных вакансий</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button onclick="openModal('add-vacancy-modal')" class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold transition-all cursor-pointer">
+                            + Добавить вакансию с hh.ru
+                        </button>
+                        <button onclick="refreshTenVacancies()" title="Обновить 10 вакансий" class="p-2 rounded-xl bg-white hover:bg-rose-50 text-[#D6001C] border border-slate-200 hover:border-rose-200 transition-all cursor-pointer">
+                            <i data-lucide="refresh-cw" id="card-refresh-icon" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Фильтры по городу и поиск -->
+                <div class="p-3.5 border-b border-slate-100 space-y-2.5 bg-white">
+                    <div class="relative">
+                        <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                        <input type="text" id="vacancy-search-input" oninput="applyFiltersAndRender()" placeholder="Поиск по должности, компании или навыку..." class="w-full rounded-xl border border-slate-200 pl-9 pr-3 py-2 text-xs text-slate-700 bg-slate-50 focus:bg-white focus:border-indigo-500 outline-none">
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex flex-wrap gap-1" id="city-filter-buttons">
+                            <button onclick="setCityFilter('all')" data-city="all" class="city-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-900 text-white cursor-pointer transition-all">Все</button>
+                            <button onclick="setCityFilter('Алматы')" data-city="Алматы" class="city-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer transition-all">Алматы</button>
+                            <button onclick="setCityFilter('Астана')" data-city="Астана" class="city-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer transition-all">Астана</button>
+                            <button onclick="setCityFilter('Удалённо')" data-city="Удалённо" class="city-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer transition-all">Удалённо</button>
+                        </div>
+
+                        <button onclick="refreshTenVacancies()" class="text-[11px] font-bold text-[#D6001C] hover:underline cursor-pointer">
+                            Обновить 10 вакансий →
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Список из 10 карточек вакансий -->
+                <div id="vacancies-list" class="p-3.5 space-y-2.5 max-h-[670px] overflow-y-auto custom-scrollbar bg-slate-50/40">
+                    <!-- Динамически заполняется JS -->
+                </div>
+            </section>
+
+            <!-- КОЛОНКА 3: ИИ-АНАЛИЗ И СКОРИНГ (4 колонки) -->
+            <section class="lg:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
+                <div class="p-4 sm:p-5 border-b border-slate-100 bg-gradient-to-r from-indigo-600 to-blue-600 text-white flex items-center justify-between">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-8 h-8 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center">
+                            <i data-lucide="brain-circuit" class="w-4 h-4 text-white"></i>
+                        </div>
+                        <div>
+                            <h2 class="font-bold text-sm sm:text-base">Шаг 3. ИИ-анализ и скоринг</h2>
+                            <p class="text-xs text-indigo-100">Точный расчёт % совпадения резюме и вакансии</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="ai-result-container" class="p-4 sm:p-5 flex-1 flex flex-col">
+                    <!-- Состояние ожидания -->
+                    <div id="ai-empty-state" class="my-auto py-12 text-center space-y-4">
+                        <div class="w-16 h-16 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto border border-indigo-100">
+                            <i data-lucide="scan-search" class="w-8 h-8"></i>
+                        </div>
+                        <div class="space-y-1.5 max-w-xs mx-auto">
+                            <h3 class="font-bold text-slate-900 text-base">Готово к анализу совместимости</h3>
+                            <p class="text-xs text-slate-500 leading-relaxed">
+                                Выберите демо-резюме или загрузите свой PDF/DOCX файл слева, затем кликните на любую вакансию <span class="font-semibold text-[#D6001C]">hh.ru</span> в центре.
+                            </p>
+                        </div>
+                        <button onclick="analyzeSelectedVacancy()" class="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm shadow-md shadow-indigo-200 transition-all flex items-center justify-center gap-2 cursor-pointer">
+                            <i data-lucide="sparkles" class="w-4 h-4"></i>
+                            <span>Рассчитать % совпадения с ИИ</span>
+                        </button>
+                    </div>
+
+                    <!-- Состояние загрузки ИИ -->
+                    <div id="ai-loading-state" class="hidden my-auto py-16 text-center space-y-4">
+                        <div class="relative w-16 h-16 mx-auto">
+                            <div class="absolute inset-0 rounded-full border-4 border-indigo-100"></div>
+                            <div class="absolute inset-0 rounded-full border-4 border-indigo-600 border-t-transparent animate-spin"></div>
+                            <i data-lucide="sparkles" class="w-6 h-6 text-indigo-600 absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"></i>
+                        </div>
+                        <div class="space-y-1">
+                            <h3 class="font-bold text-slate-900 text-sm">ИИ сопоставляет навыки, опыт и требования...</h3>
+                            <p class="text-xs text-slate-500">Взвешенный семантический анализ + словарь синонимов</p>
+                        </div>
+                    </div>
+
+                    <!-- Результат ИИ-анализа -->
+                    <div id="ai-output-state" class="hidden space-y-4">
+                        <!-- Статус движка и ссылка на hh.ru -->
+                        <div class="flex items-center justify-between gap-2 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/80">
+                            <span id="ai-engine-badge" class="inline-flex items-center gap-1.5 text-[11px] font-bold text-indigo-700">
+                                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                                <span>AI Scoring Engine</span>
+                            </span>
+                            <a id="hh-external-link" href="https://hh.kz" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[11px] font-bold text-[#D6001C] hover:underline">
+                                <span>Открыть на hh.ru</span>
+                                <i data-lucide="external-link" class="w-3 h-3"></i>
+                            </a>
+                        </div>
+
+                        <!-- Анимированный круговой прогресс-бар + заголовок вакансии -->
+                        <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 flex items-center gap-4">
+                            <div class="relative w-24 h-24 shrink-0 flex items-center justify-center">
+                                <svg class="w-24 h-24" viewBox="0 0 100 100">
+                                    <circle cx="50" cy="50" r="42" stroke="#E2E8F0" stroke-width="9" fill="none" />
+                                    <circle id="score-circle" cx="50" cy="50" r="42" stroke="#10B981" stroke-width="9" fill="none"
+                                        stroke-dasharray="263.89" stroke-dashoffset="263.89" stroke-linecap="round" class="circle-progress" />
+                                </svg>
+                                <div class="absolute inset-0 flex flex-col items-center justify-center">
+                                    <span id="score-number" class="text-2xl font-extrabold text-slate-900">0%</span>
+                                    <span class="text-[10px] font-bold uppercase text-slate-400">Match</span>
+                                </div>
+                            </div>
+
+                            <div class="min-w-0 flex-1">
+                                <span id="match-verdict-badge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 mb-1">
+                                    Совпадение
+                                </span>
+                                <h3 id="analyzed-job-title" class="font-bold text-slate-900 text-sm leading-snug line-clamp-2">Вакансия</h3>
+                                <p id="analyzed-job-company" class="text-xs text-slate-500 mt-0.5 truncate">Компания • Город</p>
+                            </div>
+                        </div>
+
+                        <!-- Прогресс-бары по 3 критериям оценки -->
+                        <div class="bg-white rounded-2xl p-3.5 border border-slate-200 space-y-2.5">
+                            <div class="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                                <i data-lucide="bar-chart-3" class="w-3.5 h-3.5 text-indigo-600"></i>
+                                <span>Детализация оценки (формула скоринга):</span>
+                            </div>
+                            <div class="space-y-2 text-[11px]">
+                                <div>
+                                    <div class="flex justify-between font-medium text-slate-700 mb-1">
+                                        <span>Hard Skills и стек технологий (вес 50%)</span>
+                                        <span id="breakdown-skills-val" class="font-bold text-slate-900">0%</span>
+                                    </div>
+                                    <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                        <div id="breakdown-skills-bar" class="h-full bg-indigo-600 rounded-full transition-all duration-700" style="width: 0%"></div>
+                                    </div>
+                                </div>
+                                <div>
+                                    <div class="flex justify-between font-medium text-slate-700 mb-1">
+                                        <span>Опыт, стажировки и пет-проекты (вес 30%)</span>
+                                        <span id="breakdown-exp-val" class="font-bold text-slate-900">0%</span>
+                                    </div>
+                                    <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                        <div id="breakdown-exp-bar" class="h-full bg-blue-500 rounded-full transition-all duration-700" style="width: 0%"></div>
+                                    </div>
+                                </div>
+                                <div>
+                                    <div class="flex justify-between font-medium text-slate-700 mb-1">
+                                        <span>Образование, языки и формат работы (вес 20%)</span>
+                                        <span id="breakdown-edu-val" class="font-bold text-slate-900">0%</span>
+                                    </div>
+                                    <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                        <div id="breakdown-edu-bar" class="h-full bg-emerald-500 rounded-full transition-all duration-700" style="width: 0%"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Полное описание вакансии -->
+                        <details class="bg-slate-50 rounded-xl border border-slate-200/80 p-3 text-xs">
+                            <summary class="font-bold text-slate-700 cursor-pointer select-none flex items-center justify-between">
+                                <span>Описание и требования вакансии</span>
+                                <span class="text-[11px] font-normal text-indigo-600">Развернуть</span>
+                            </summary>
+                            <p id="full-vacancy-desc" class="mt-2 text-slate-600 leading-relaxed max-h-36 overflow-y-auto custom-scrollbar whitespace-pre-line"></p>
+                        </details>
+
+                        <!-- Совпавшие навыки (зелёные) -->
+                        <div>
+                            <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-700 flex items-center gap-1.5 mb-1.5">
+                                <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+                                <span>Совпавшие навыки</span>
+                            </h4>
+                            <div id="matched-skills-list" class="flex flex-wrap gap-1.5"></div>
+                        </div>
+
+                        <!-- Недостающие навыки (красные) -->
+                        <div>
+                            <h4 class="text-xs font-bold uppercase tracking-wider text-rose-600 flex items-center gap-1.5 mb-1.5">
+                                <i data-lucide="alert-circle" class="w-3.5 h-3.5"></i>
+                                <span>Недостающие навыки</span>
+                            </h4>
+                            <div id="missing-skills-list" class="flex flex-wrap gap-1.5"></div>
+                        </div>
+
+                        <!-- Экспертный вердикт AI-рекрутера -->
+                        <div class="bg-indigo-50/70 rounded-2xl p-3.5 border border-indigo-100 space-y-1.5">
+                            <h4 class="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
+                                <i data-lucide="message-square-quote" class="w-3.5 h-3.5 text-indigo-600"></i>
+                                <span>Вердикт AI-рекрутера:</span>
+                            </h4>
+                            <p id="ai-summary-text" class="text-xs text-slate-700 leading-relaxed"></p>
+                        </div>
+
+                        <!-- 3 конкретные рекомендации по доработке резюме -->
+                        <div class="space-y-1.5">
+                            <h4 class="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                                <i data-lucide="lightbulb" class="w-3.5 h-3.5 text-amber-500"></i>
+                                <span>3 рекомендации по доработке резюме:</span>
+                            </h4>
+                            <ul id="ai-tips-list" class="space-y-1.5 text-xs text-slate-600"></ul>
+                        </div>
+
+                        <!-- Генератор Cover Letter -->
+                        <div class="border-t border-slate-100 pt-3 space-y-2.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <span class="text-xs font-bold text-slate-800">Сопроводительное письмо (Cover Letter):</span>
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <button onclick="copyCoverLetter()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition-colors cursor-pointer">
+                                        <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                                        <span>Скопировать</span>
+                                    </button>
+                                    <button onclick="printCoverLetter()" title="Распечатать письмо" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 transition-colors cursor-pointer">
+                                        <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+                                        <span>Печать</span>
+                                    </button>
+                                    <button onclick="downloadCoverLetterDocx()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-bold text-white shadow-2xs transition-colors cursor-pointer">
+                                        <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
+                                        <span>Скачать в Word (.docx)</span>
+                                    </button>
+                                </div>
+                            </div>
+                            <div id="cover-letter-box" class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-700 leading-relaxed whitespace-pre-line"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- МОДАЛЬНОЕ ОКНО: + ДОБАВИТЬ ВАКАНСИЮ С HH.RU -->
+    <div id="add-vacancy-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div class="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50">
+                <div class="flex items-center gap-2">
+                    <span class="px-2 py-0.5 rounded bg-[#D6001C] text-white font-bold text-xs">hh</span>
+                    <h3 class="font-bold text-slate-900 text-base">Добавить вакансию с hh.ru</h3>
+                </div>
+                <button onclick="closeModal('add-vacancy-modal')" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form onsubmit="submitManualVacancy(event)" class="p-4 sm:p-5 space-y-3.5 text-xs sm:text-sm">
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1">Название вакансии *</label>
+                    <input type="text" id="custom-vac-title" required placeholder="Например: Стажер Python / AI Developer" class="w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1">Компания *</label>
+                        <input type="text" id="custom-vac-company" required placeholder="Например: Kaspi.kz" class="w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500">
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1">Город / Формат</label>
+                        <select id="custom-vac-city" class="w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500 bg-white">
+                            <option value="Алматы">Алматы</option>
+                            <option value="Астана">Астана</option>
+                            <option value="Удалённо">Удалённо</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1">Зарплата</label>
+                        <input type="text" id="custom-vac-salary" placeholder="250 000 ₸" class="w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500">
+                    </div>
+                    <div>
+                        <label class="block font-semibold text-slate-700 mb-1">Ключевые навыки (через запятую) *</label>
+                        <input type="text" id="custom-vac-skills" required placeholder="Python, SQL, FastAPI, Git" class="w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500">
+                    </div>
+                </div>
+                <div>
+                    <label class="block font-semibold text-slate-700 mb-1">Описание и требования с hh.ru *</label>
+                    <textarea id="custom-vac-desc" rows="4" required placeholder="Вставьте текст требований с карточки вакансии hh.ru..." class="w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-indigo-500"></textarea>
+                </div>
+                <div class="pt-2 flex justify-end gap-2">
+                    <button type="button" onclick="closeModal('add-vacancy-modal')" class="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-semibold cursor-pointer">Отмена</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold cursor-pointer">Добавить и оценить</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- МОДАЛЬНОЕ ОКНО: О ПРОЕКТЕ / ПРОМПТ (КТ 3) -->
+    <div id="kt3-modal" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden max-h-[90vh] flex flex-col">
+            <div class="p-5 border-b border-slate-100 flex items-center justify-between bg-indigo-50/70">
+                <div class="flex items-center gap-2.5">
+                    <i data-lucide="graduation-cap" class="w-5 h-5 text-indigo-600"></i>
+                    <h3 class="font-bold text-slate-900 text-base">О проекте CareerMatch AI и системный промпт (КТ 3)</h3>
+                </div>
+                <button onclick="closeModal('kt3-modal')" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-4 overflow-y-auto custom-scrollbar text-xs sm:text-sm text-slate-700">
+                <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-1.5">
+                    <p><b>Проект:</b> CareerMatch AI — интеллектуальный сервис скоринга резюме студентов под вакансии hh.ru / hh.kz.</p>
+                    <p><b>Гибридная интеграция с HeadHunter:</b> Приложение обращается к открытому API HeadHunter (<code>dev.hh.ru</code> / <code>api.hh.ru/vacancies</code> с параметром <code>experience=noExperience</code>) через параллельный CORS-каскад с автоматическим фолбэком на встроенный пул из 26 реальных стажировок и Junior-вакансий hh.kz и hh.ru (Prime Source, Andersen, Kcell, Halyk Bank, Kaspi.kz, Freedom Bank, Kolesa Group, MyBPM, MAK IT, ESMART и др.).</p>
+                    <p><b>Модель ИИ и скоринга:</b> Взвешенный семантический анализ резюме (50% Hard Skills со словарём синонимов + 30% Опыт и пет-проекты + 20% Образование, языки и формат работы) + Google Gemini (<code>gemini-2.5-flash</code>) со структурированным JSON-ответом.</p>
+                </div>
+
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="font-bold text-slate-900">Основной промпт ИИ (скопируйте для отчёта КТ 3):</label>
+                        <button onclick="copySystemPrompt()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer">
+                            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                            <span>Скопировать промпт</span>
+                        </button>
+                    </div>
+                    <pre id="system-prompt-text" class="bg-slate-900 text-slate-100 p-3.5 rounded-xl text-xs overflow-x-auto whitespace-pre-wrap leading-relaxed font-mono">Ты — профессиональный AI-рекрутер и карьерный консультант для студентов на платформе CareerMatch AI. Проанализируй текст резюме студента и требования выбранной вакансии с hh.ru.
+
+Рассчитай точный процент совместимости (целое число от 0 до 100) по взвешенной формуле:
+1) Hard Skills и стек технологий — 50% веса (учитывай синонимы и смежные технологии: JS = JavaScript, TS = TypeScript, React = ReactJS, Py = Python, БД = SQL/PostgreSQL/MySQL, UI/UX = Figma, QA = тестирование, ML/AI = нейросети/LLM, SMM = маркетинг/контент).
+2) Опыт, стажировки и пет-проекты — 30% веса.
+3) Образование (ВУЗ, курс), языки и формат работы — 20% веса.
+
+Верни строго структурированный JSON:
+- matchScore (integer 0-100): итоговый процент совпадения.
+- breakdown (object): { hardSkillsScore (0-100), experienceScore (0-100), educationScore (0-100) }.
+- verdictTitle (string): краткий вердикт совместимости.
+- matchedSkills (array of strings): навыки из вакансии, подтверждённые в резюме.
+- missingSkills (array of strings): ключевые навыки вакансии, которых не хватает в резюме.
+- recruiterSummary (string): объективный вердикт AI-рекрутера с опорой на факты из резюме.
+- resumeTips (array of 3 strings): 3 конкретные рекомендации по доработке резюме под эту вакансию.
+- coverLetter (string): персонализированное сопроводительное письмо для отклика на hh.ru от имени студента.</pre>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. ВСТРОЕННЫЙ ПУЛ ИЗ 26 РЕАЛЬНЫХ ВАКАНСИЙ HH.KZ И HH.RU
+        // ==========================================
+        const fallbackHhPool = [
+            {
+                id: 'hh-101',
+                title: 'Стажер-разработчик (Backend / Fullstack)',
+                company: 'ТОО Prime Source',
+                city: 'Алматы',
+                salary: '200 000 – 250 000 ₸',
+                schedule: 'Полный день / Гибкий график',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Prime+Source+стажер',
+                skills: ['Python', 'JavaScript', 'SQL', 'Git', 'REST API'],
+                description: 'Приглашаем студентов 3–4 курсов IT-специальностей на оплачиваемую стажировку в команду разработки финтех-продуктов. Задачи: участие в разработке микросервисов на Python/JS, написание SQL-запросов, интеграция REST API, работа в команде с ментором.'
+            },
+            {
+                id: 'hh-102',
+                title: 'JavaScript Trainee (Frontend)',
+                company: 'Andersen',
+                city: 'Алматы',
+                salary: '270 000 ₸',
+                schedule: 'Стажировка / Офис',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Andersen+JavaScript+Trainee',
+                skills: ['JavaScript', 'TypeScript', 'React', 'HTML', 'CSS', 'Git'],
+                description: 'Международная IT-компания Andersen открывает набор на стажировку JavaScript Trainee. Требования: уверенное знание JavaScript (ES6+), базовый опыт работы с React или TypeScript, понимание HTML5/CSS3, умение пользоваться Git и знание английского языка от B1.'
+            },
+            {
+                id: 'hh-103',
+                title: 'QA Manual Trainee (Стажер-тестировщик)',
+                company: 'Andersen',
+                city: 'Алматы',
+                salary: '300 000 ₸',
+                schedule: 'Полный день',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Andersen+QA+Manual+Trainee',
+                skills: ['QA', 'Тестирование', 'SQL', 'Postman', 'REST API', 'Git'],
+                description: 'Ищем начинающих специалистов в направление ручного тестирования веб- и мобильных приложений. Требования: знание теории тестирования, умение составлять тест-кейсы, чек-листы и баг-репорты, базовый SQL, опыт работы с Postman и Chrome DevTools.'
+            },
+            {
+                id: 'hh-104',
+                title: 'Стажер Системный аналитик',
+                company: 'АО Kcell',
+                city: 'Алматы',
+                salary: 'По договорённости',
+                schedule: 'Гибрид / Онлайн',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Kcell+Системный+аналитик',
+                skills: ['SQL', 'BPMN', 'UML', 'REST API', 'Системный анализ'],
+                description: 'Телекоммуникационный оператор Kcell приглашает студентов на стажировку в департамент цифровых продуктов. Задачи: сбор и формализация бизнес-требований, построение диаграмм BPMN и UML, описание спецификаций REST API и анализ данных в SQL.'
+            },
+            {
+                id: 'hh-105',
+                title: 'Стажёр (Разработка ИИ-агента для 1-й линии ТП)',
+                company: 'АО Kcell',
+                city: 'Алматы',
+                salary: 'По договорённости',
+                schedule: 'Офис / Гибрид',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Kcell+ИИ+агент',
+                skills: ['Python', 'LLM', 'AI', 'NLP', 'RAG', 'REST API'],
+                description: 'Участие в R&D проекте по созданию интеллектуального голосового и текстового ИИ-агента для первой линии техподдержки. Требования: знание Python, интерес к LLM, RAG-архитектурам и NLP, умение работать с API языковых моделей.'
+            },
+            {
+                id: 'hh-106',
+                title: 'Junior Developer (Java / Python / JS)',
+                company: 'АО Народный банк Казахстана (Halyk Bank)',
+                city: 'Алматы',
+                salary: 'По договорённости',
+                schedule: 'Гибрид / Онлайн',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Halyk+Bank+Junior+developer',
+                skills: ['Python', 'JavaScript', 'SQL', 'PostgreSQL', 'Git', 'REST API'],
+                description: 'Разработка и поддержка внутренних банковских сервисов и клиентских цифровых каналов. Требования: профильное техническое образование (студент выпускного курса или выпускник), уверенное знание одного из языков (Python, Java, JavaScript), SQL и Git.'
+            },
+            {
+                id: 'hh-107',
+                title: 'Программист на no-code платформе (Junior)',
+                company: 'ТОО MyBPM',
+                city: 'Алматы',
+                salary: '150 000 – 180 000 ₸',
+                schedule: 'Полный день',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=MyBPM',
+                skills: ['BPMN', 'SQL', 'JavaScript', 'Аналитика', 'CRM'],
+                description: 'Автоматизация бизнес-процессов корпоративных клиентов на платформе MyBPM. Требования: логическое мышление, понимание нотации BPMN, базовые знания SQL и JavaScript для написания пользовательских скриптов и интеграций.'
+            },
+            {
+                id: 'hh-108',
+                title: 'IT Business Development Assistant (Стажер)',
+                company: 'ТОО MAK IT',
+                city: 'Алматы',
+                salary: 'от 50 000 ₸',
+                schedule: 'Гибкий график (совмещение с учёбой)',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=MAK+IT+Business+Development',
+                skills: ['Маркетинг', 'Excel', 'CRM', 'Копирайтинг', 'Аналитика'],
+                description: 'Помощь команде развития IT-бизнеса: исследование рынка B2B-решений, подготовка коммерческих презентаций, ведение CRM-базы клиентов, коммуникация с заказчиками и участие в запуске цифровых продуктов.'
+            },
+            {
+                id: 'hh-109',
+                title: 'Программист-стажёр / Junior-разработчик (AI)',
+                company: 'ИП Щербин А. С.',
+                city: 'Удалённо',
+                salary: '50 000 – 60 000 ₽',
+                schedule: 'Удалённая работа',
+                alternateUrl: 'https://hh.ru/search/vacancy?text=Junior+AI+разработчик',
+                skills: ['Python', 'AI', 'LLM', 'FastAPI', 'Git', 'Docker'],
+                description: 'Удалённая стажировка в команде разработки AI-сервисов и автоматизации. Требования: уверенный Python, опыт интеграции OpenAI/Gemini API, базовое понимание FastAPI, Git и желание развиваться в Machine Learning и LLM.'
+            },
+            {
+                id: 'hh-110',
+                title: 'Младший (Junior) Аналитик-программист / Python',
+                company: 'ООО Стоун',
+                city: 'Удалённо',
+                salary: '100 000 ₽',
+                schedule: 'Удалённо / Без опыта',
+                alternateUrl: 'https://hh.ru/search/vacancy?text=Junior+Python+Аналитик',
+                skills: ['Python', 'Pandas', 'SQL', 'PostgreSQL', 'Excel', 'Git'],
+                description: 'Сбор, очистка и анализ больших массивов данных, автоматизация отчётности на Python (Pandas, NumPy), написание сложных SQL-запросов в PostgreSQL и визуализация ключевых метрик бизнеса.'
+            },
+            {
+                id: 'hh-111',
+                title: 'Стажер-тестировщик (QA Trainee)',
+                company: 'ESMART® Devices',
+                city: 'Удалённо',
+                salary: 'до 70 000 ₽',
+                schedule: 'Удалённая работа / Гибкий график',
+                alternateUrl: 'https://hh.ru/search/vacancy?text=ESMART+QA+Trainee',
+                skills: ['QA', 'Тестирование', 'Linux', 'Postman', 'Git'],
+                description: 'Функциональное и регрессионное тестирование программно-аппаратных комплексов и веб-интерфейсов. Приветствуются студенты технических ВУЗов со знанием основ тестирования, Linux и сетевых протоколов.'
+            },
+            {
+                id: 'hh-112',
+                title: 'Стажер Frontend-разработчик (React / TypeScript)',
+                company: 'Kaspi.kz',
+                city: 'Алматы',
+                salary: '250 000 ₸',
+                schedule: 'Стажировка (Kaspi Lab)',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Kaspi+Frontend+стажер',
+                skills: ['React', 'TypeScript', 'JavaScript', 'HTML', 'CSS', 'Git'],
+                description: 'Программа стажировки Kaspi Lab для студентов 3–4 курсов. Разработка высоконагруженных клиентских интерфейсов на React и TypeScript, работа с REST API, оптимизация производительности и code review с опытными тимлидами.'
+            },
+            {
+                id: 'hh-113',
+                title: 'Junior Data Analyst / BI-аналитик (Стажер)',
+                company: 'Kolesa Group',
+                city: 'Алматы',
+                salary: '220 000 ₸',
+                schedule: 'Офис / Гибрид',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Kolesa+Group+аналитик+стажер',
+                skills: ['SQL', 'Python', 'Pandas', 'Power BI', 'Excel'],
+                description: 'Kolesa Academy ищет стажёров в команду продуктовой аналитики. Задачи: проверка продуктовых гипотез, построение дашбордов в Power BI, выгрузка и анализ данных через SQL и Python.'
+            },
+            {
+                id: 'hh-114',
+                title: 'Junior UI/UX Дизайнер (Стажер)',
+                company: 'Freedom Bank Kazakhstan',
+                city: 'Алматы',
+                salary: '200 000 – 240 000 ₸',
+                schedule: 'Полный день',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Freedom+Bank+UI+UX+дизайнер',
+                skills: ['Figma', 'UI/UX', 'Дизайн', 'Прототипирование'],
+                description: 'Проектирование пользовательских сценариев и интерфейсов мобильного банкинга в Figma. Требования: портфолио с учебными или пет-проектами, знание гайдлайнов iOS/Android, компонентного подхода и Auto Layout в Figma.'
+            },
+            {
+                id: 'hh-115',
+                title: 'Junior SMM-менеджер и контент-креатор',
+                company: 'Astana Hub',
+                city: 'Астана',
+                salary: '180 000 – 220 000 ₸',
+                schedule: 'Офис (Астана) / Гибкий график',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Astana+Hub+SMM',
+                skills: ['SMM', 'Маркетинг', 'Копирайтинг', 'Figma', 'Контент'],
+                description: 'Ведение социальных сетей IT-технопарка и образовательных программ: создание контент-плана, написание постов и сценариев Reels, базовый дизайн баннеров в Figma/Canva и аналитика вовлечённости аудитории.'
+            },
+            {
+                id: 'hh-116',
+                title: 'Стажер Backend-разработчик (Python / FastAPI)',
+                company: 'BTS Digital',
+                city: 'Астана',
+                salary: '230 000 ₸',
+                schedule: 'Офис / Гибрид',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=BTS+Digital+Python',
+                skills: ['Python', 'FastAPI', 'PostgreSQL', 'SQL', 'Docker', 'Git'],
+                description: 'Разработка сервисов цифровой экосистемы на Python (FastAPI, Django). Требования: знание ООП, реляционных баз данных (PostgreSQL), опыт работы с Git и базовое понимание Docker.'
+            },
+            {
+                id: 'hh-117',
+                title: 'Junior Специалист по кибербезопасности (SOC Стажер)',
+                company: 'ЦАРКА (Центр анализа и расследования кибератак)',
+                city: 'Астана',
+                salary: '200 000 ₸',
+                schedule: 'Полный день',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=ЦАРКА+стажер',
+                skills: ['Linux', 'Python', 'Сети', 'Информационная безопасность'],
+                description: 'Мониторинг инцидентов информационной безопасности, анализ логов, базовый скриптинг на Python и Bash, знание стека TCP/IP и администрирования ОС Linux.'
+            },
+            {
+                id: 'hh-118',
+                title: 'Стажер-аналитик данных (SQL / Excel / Python)',
+                company: 'Beeline Казахстан',
+                city: 'Астана',
+                salary: '210 000 ₸',
+                schedule: 'Гибридный формат',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Beeline+аналитик+стажер',
+                skills: ['SQL', 'Excel', 'Python', 'Power BI', 'Аналитика'],
+                description: 'Программа стажировки Digital Beeline. Анализ поведения абонентов, автоматизация регулярных отчётов в Excel и SQL, подготовка аналитических презентаций для продуктовых команд.'
+            },
+            {
+                id: 'hh-119',
+                title: 'Junior Разработчик 1С (Стажер)',
+                company: 'Первый Бит',
+                city: 'Астана',
+                salary: '180 000 – 250 000 ₸',
+                schedule: 'Офис / Обучение за счёт компании',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Первый+Бит+Стажер+1С',
+                skills: ['1С', 'SQL', 'Аналитика', 'Базы данных'],
+                description: 'Приглашаем студентов старших курсов на оплачиваемую стажировку по разработке и внедрению решений на платформе 1С:Предприятие 8. Понимание основ программирования и баз данных будет преимуществом.'
+            },
+            {
+                id: 'hh-120',
+                title: 'Junior Product Manager (Стажер)',
+                company: 'ChocoFamily',
+                city: 'Алматы',
+                salary: '200 000 ₸',
+                schedule: 'Офис / Гибкий график',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Choco+Product+Manager+стажер',
+                skills: ['Аналитика', 'Figma', 'SQL', 'Excel', 'Маркетинг'],
+                description: 'Помощь продакт-менеджеру в проведении CustDev-интервью, анализе метрик воронки (SQL, Excel), постановке задач дизайнерам в Figma и тестировании новых фич приложения.'
+            },
+            {
+                id: 'hh-121',
+                title: 'Junior Frontend-разработчик (Vue.js / JavaScript)',
+                company: 'Documentolog',
+                city: 'Астана',
+                salary: '240 000 ₸',
+                schedule: 'Офис / Гибрид',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Documentolog+Frontend',
+                skills: ['JavaScript', 'Vue', 'HTML', 'CSS', 'REST API', 'Git'],
+                description: 'Разработка клиентской части системы электронного документооборота. Требования: уверенный JavaScript, опыт с Vue.js или React, вёрстка по макетам Figma, интеграция с REST API.'
+            },
+            {
+                id: 'hh-122',
+                title: 'Стажер Data Science / Machine Learning',
+                company: 'Jusan Bank',
+                city: 'Алматы',
+                salary: '230 000 ₸',
+                schedule: 'Полный день',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Jusan+Data+Science+стажер',
+                skills: ['Python', 'Machine Learning', 'ML', 'Pandas', 'NumPy', 'SQL'],
+                description: 'Построение скоринговых и рекомендательных моделей машинного обучения для банковских продуктов. Требования: Python (Pandas, Scikit-learn), знание математической статистики и SQL.'
+            },
+            {
+                id: 'hh-123',
+                title: 'Junior Маркетолог / Таргетолог (Удалённо)',
+                company: 'Netpeak Kazakhstan',
+                city: 'Удалённо',
+                salary: '160 000 – 200 000 ₸',
+                schedule: 'Удалённая работа',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Netpeak+Junior+маркетолог',
+                skills: ['Маркетинг', 'SMM', 'Excel', 'Аналитика', 'Копирайтинг'],
+                description: 'Запуск и оптимизация рекламных кампаний, анализ эффективности трафика в Google Analytics, подготовка креативов и отчётности для клиентов агентства.'
+            },
+            {
+                id: 'hh-124',
+                title: 'Стажер-разработчик мобильных приложений (Flutter / React Native)',
+                company: '1Fit',
+                city: 'Алматы',
+                salary: '220 000 ₸',
+                schedule: 'Офис (Алматы)',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=1Fit+стажер+разработчик',
+                skills: ['React', 'TypeScript', 'JavaScript', 'Git', 'REST API'],
+                description: 'Участие в развитии мобильного фитнес-приложения 1Fit. Требования: опыт разработки на React / React Native или Flutter, понимание работы REST API, Git и наличие пет-проектов.'
+            },
+            {
+                id: 'hh-125',
+                title: 'Junior QA Automation / SDET (Стажер)',
+                company: 'EPAM Kazakhstan',
+                city: 'Удалённо',
+                salary: '250 000 ₸',
+                schedule: 'Удалённо / Гибрид',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=EPAM+QA+Automation',
+                skills: ['Python', 'JavaScript', 'QA', 'Тестирование', 'Git', 'REST API'],
+                description: 'Автоматизация тестирования веб-приложений и API на Python или JavaScript. Требования: знание основ программирования, теории тестирования, Git и английский язык уровня B1+.'
+            },
+            {
+                id: 'hh-126',
+                title: 'Ассистент руководителя IT-проектов (Junior PM)',
+                company: 'Kazdream Technologies',
+                city: 'Астана',
+                salary: '190 000 ₸',
+                schedule: 'Полный день',
+                alternateUrl: 'https://hh.kz/search/vacancy?text=Kazdream+Junior+PM',
+                skills: ['Jira', 'BPMN', 'Excel', 'Аналитика', 'Копирайтинг'],
+                description: 'Координация задач команды разработки в Jira, ведение проектной документации, контроль сроков спринтов и коммуникация между аналитиками, разработчиками и тестировщиками.'
+            }
+        ];
+
+        // ==========================================
+        // 2. ДЕМO-РЕЗЮМЕ СТУДЕНТОВ (4 ПРОФИЛЯ)
+        // ==========================================
+        const sampleResumes = {
+            frontend: `Алихан Сериков, 21 год
+Город: Алматы (готов к работе в офисе или удалённо)
+Образование: Международный университет информационных технологий (МУИТ / IITU), 4 курс, «Информационные системы».
+
+О себе:
+Студент 4 курса с практическим опытом фронтенд-разработки. Ищу стажировку или позицию Junior Frontend / React / JavaScript Developer.
+
+Ключевые навыки:
+- Языки и фреймворки: JavaScript (ES6+), TypeScript, React, Next.js, HTML5, CSS3, Tailwind CSS
+- Инструменты и API: Git, GitHub, REST API (fetch, axios), JSON, Chrome DevTools, Figma
+- Базовые знания: SQL, Node.js
+- Языки: Казахский (родной), Русский (свободно), Английский (B2)
+
+Пет-проекты и опыт:
+1. Веб-платформа бронирования университетских коворкингов (React, TypeScript, REST API).
+2. Трекер учебных дедлайнов с аналитикой успеваемости (JavaScript, Tailwind CSS, GitHub).`,
+
+            python: `Аружан Нурланова, 20 лет
+Город: Алматы / Астана / Удалённо
+Образование: Казахстанско-Британский технический университет (КБТУ / KBTU), 3 курс, «Математическое и компьютерное моделирование».
+
+О себе:
+Студентка 3 курса с сильной математической подготовкой. Специализируюсь на Python-разработке, аналитике данных и AI/LLM-решениях.
+
+Ключевые навыки:
+- Программирование и AI: Python (Pandas, NumPy, Scikit-learn, FastAPI), Machine Learning (ML), AI, LLM, NLP, RAG
+- Базы данных и аналитика: SQL (PostgreSQL, MySQL, сложные JOIN и оконные функции), Excel (сводные таблицы), Power BI
+- Инструменты: Git, GitHub, Docker (базовый), Linux, REST API
+
+Проекты и достижения:
+- Призёр студенческого хакатона по направлению AI & Data: прототип ИИ-ассистента на Python, FastAPI и LLM.
+- Курсовой проект: Аналитика рынка IT-вакансий на Python (Pandas) и PostgreSQL.`,
+
+            qa: `Санжар Болатов, 21 год
+Город: Алматы / Удалённо
+Образование: Satbayev University, 4 курс, «Вычислительная техника и программное обеспечение».
+
+О себе:
+Внимательный к деталям студент 4 курса. Ищу позицию QA Manual Trainee, стажёра-тестировщика или Junior Системного аналитика.
+
+Ключевые навыки:
+- Тестирование (QA): теория тестирования, тест-дизайн, написание тест-кейсов, чек-листов и баг-репортов, регрессионное тестирование
+- Инструменты и API: Postman, REST API, Chrome DevTools, Jira, Git, Linux
+- Аналитика и БД: SQL (SELECT, JOIN, агрегации), BPMN, UML, базовый Python
+- Языки: Казахский, Русский, Английский (B1)
+
+Практический опыт:
+- Тестирование учебного веб-портала и мобильного приложения (составил 65+ тест-кейсов и оформил 28 баг-репортов в Jira).`,
+
+            smm: `Дана Касымова, 20 лет
+Город: Астана / Алматы / Удалённо
+Образование: Университет Нархоз, 3 курс, «Маркетинг и цифровые коммуникации».
+
+О себе:
+Активная студентка 3 курса. Развиваю студенческие медиа-каналы, пишу тексты, составляю контент-планы, делаю визуал в Figma и анализирую охваты. Ищу стажировку SMM-менеджером или Business Development / Marketing Assistant.
+
+Ключевые навыки:
+- SMM и маркетинг: SMM, контент-план, копирайтинг, сторисмейкинг, анализ целевой аудитории и конкурентов
+- Визуал и дизайн: Figma (баннеры, обложки, презентации), Canva, CapCut
+- Аналитика и бизнес-инструменты: Excel, CRM, Google Analytics, Notion
+- Языки: Казахский (свободно), Русский (свободно), Английский (B1)
+
+Опыт и проекты:
+- SMM-редактор и контент-менеджер студенческого бизнес-клуба (рост аудитории в Instagram и Telegram на 45% за семестр).`
+        };
+
+        // ==========================================
+        // 3. СОСТОЯНИЕ ПРИЛОЖЕНИЯ И ГИБРИДНАЯ ЗАГРУЗКА (DEV.HH.RU -> API.HH.RU -> ПУЛ HH)
+        // ==========================================
+        let displayedVacancies = [];
+        let selectedVacancyId = null;
+        let bulkScores = {};
+        let lastAnalyzedContext = null;
+        let currentCityFilter = 'all';
+        let isRefreshing = false;
+
+        function shuffleArray(array) {
+            const copy = [...array];
+            for (let i = copy.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy;
+        }
+
+        function fetchWithTimeout(url, timeoutMs = 4500) {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), timeoutMs);
+            return fetch(url, { signal: controller.signal, headers: { 'Accept': 'application/json' } })
+                .then(async (res) => {
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const text = await res.text();
+                    const data = JSON.parse(text);
+                    if (!data || !Array.isArray(data.items) || data.items.length === 0) {
+                        throw new Error('Empty items');
+                    }
+                    return data;
+                })
+                .finally(() => clearTimeout(timer));
+        }
+
+        // Попытка запроса через dev.hh.ru и api.hh.ru с мгновенным фолбэком на автономный пул hh.kz/hh.ru
+        async function tryFetchLiveHhEndpoints() {
+            const randomPage = Math.floor(Math.random() * 8);
+            const query = encodeURIComponent('стажер OR junior OR разработчик OR аналитик OR тестировщик');
+            const devUrl = `https://dev.hh.ru/api/vacancies?text=${query}&experience=noExperience&area=40&per_page=30&page=${randomPage}`;
+            const apiUrl = `https://api.hh.ru/vacancies?text=${query}&experience=noExperience&area=40&per_page=30&page=${randomPage}`;
+
+            const gateways = [
+                { label: 'dev.hh.ru (Live)', url: devUrl },
+                { label: 'dev.hh.ru Proxy', url: `https://api.allorigins.win/raw?url=${encodeURIComponent(devUrl)}` },
+                { label: 'api.hh.ru (Live)', url: apiUrl },
+                { label: 'api.hh.ru Proxy', url: `https://corsproxy.io/?url=${encodeURIComponent(apiUrl)}` }
+            ];
+
+            const result = await Promise.any(
+                gateways.map(g => fetchWithTimeout(g.url, 4200).then(data => ({ data, sourceLabel: g.label })))
+            );
+
+            return {
+                sourceLabel: result.sourceLabel,
+                items: result.data.items.map(item => {
+                    let salaryText = 'По договорённости';
+                    if (item.salary) {
+                        const curMap = { KZT: '₸', RUR: '₽', RUB: '₽', USD: '$', EUR: '€' };
+                        const cur = curMap[item.salary.currency] || item.salary.currency || '';
+                        if (item.salary.from && item.salary.to) {
+                            salaryText = `${item.salary.from.toLocaleString('ru-RU')} – ${item.salary.to.toLocaleString('ru-RU')} ${cur}`;
+                        } else if (item.salary.from) {
+                            salaryText = `от ${item.salary.from.toLocaleString('ru-RU')} ${cur}`;
+                        } else if (item.salary.to) {
+                            salaryText = `до ${item.salary.to.toLocaleString('ru-RU')} ${cur}`;
+                        }
+                    }
+                    const cleanSnippet = `${item.snippet?.requirement || ''} ${item.snippet?.responsibility || ''}`
+                        .replace(/<[^>]*>/g, ' ')
+                        .replace(/\s+/g, ' ')
+                        .trim();
+
+                    return {
+                        id: String(item.id),
+                        title: item.name || 'Стажер / Junior-специалист',
+                        company: item.employer?.name || 'Работодатель hh.ru',
+                        city: item.area?.name || 'Алматы',
+                        salary: salaryText,
+                        schedule: item.schedule?.name || 'Стажировка / Гибкий график',
+                        alternateUrl: item.alternate_url || `https://hh.kz/vacancy/${item.id}`,
+                        skills: extractSkillsFromText(`${item.name} ${cleanSnippet}`),
+                        description: cleanSnippet || `Актуальная вакансия с HeadHunter: ${item.name}.`
+                    };
+                })
+            };
+        }
+
+        async function refreshTenVacancies(isInitial = false) {
+            if (isRefreshing) return;
+            isRefreshing = true;
+
+            const cardIcon = document.getElementById('card-refresh-icon');
+            const headerIcon = document.getElementById('header-refresh-icon');
+            const subtitleEl = document.getElementById('hh-subtitle-status');
+            const pillTextEl = document.getElementById('source-status-text');
+
+            cardIcon.classList.add('animate-spin');
+            headerIcon.classList.add('animate-spin');
+            subtitleEl.textContent = 'Запрос к dev.hh.ru / api.hh.ru...';
+
+            let sourceUsed = 'Резервная база hh.kz & hh.ru';
+            let candidatePool = fallbackHhPool;
+
+            try {
+                const liveRes = await tryFetchLiveHhEndpoints();
+                if (liveRes.items && liveRes.items.length >= 10) {
+                    candidatePool = liveRes.items;
+                    sourceUsed = liveRes.sourceLabel;
+                }
+            } catch (e) {
+                // Бесшовный фолбэк на встроенный пул из 26 реальных вакансий hh.kz и hh.ru
+                sourceUsed = 'База hh.kz & hh.ru (26 актуальных позиций)';
+            }
+
+            // Фильтруем по выбранному городу, если задан, и всегда выбираем 10 случайных
+            let filteredByCity = candidatePool;
+            if (currentCityFilter !== 'all') {
+                const cityMatches = candidatePool.filter(v => v.city.toLowerCase().includes(currentCityFilter.toLowerCase()));
+                if (cityMatches.length > 0) filteredByCity = cityMatches;
+            }
+
+            const pickedTen = shuffleArray(filteredByCity).slice(0, 10);
+            // Если после фильтрации по городу оказалось меньше 10, дополняем из общего пула
+            if (pickedTen.length < 10) {
+                const usedIds = new Set(pickedTen.map(v => v.id));
+                const extra = shuffleArray(candidatePool.filter(v => !usedIds.has(v.id))).slice(0, 10 - pickedTen.length);
+                pickedTen.push(...extra);
+            }
+
+            displayedVacancies = pickedTen;
+            bulkScores = {};
+            selectedVacancyId = displayedVacancies[0]?.id || null;
+
+            const timeStr = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            pillTextEl.textContent = sourceUsed;
+            subtitleEl.textContent = `10 случайных вакансий • обновлено в ${timeStr}`;
+
+            applyFiltersAndRender();
+
+            const resumeText = document.getElementById('resume-text').value.trim();
+            if (resumeText && selectedVacancyId) {
+                analyzeSelectedVacancy();
+            } else if (!isInitial) {
+                showToast('Обновлено: загружены 10 новых случайных вакансий с hh.ru!', 'success');
+            }
+
+            isRefreshing = false;
+            cardIcon.classList.remove('animate-spin');
+            headerIcon.classList.remove('animate-spin');
+        }
+
+        function setCityFilter(city) {
+            currentCityFilter = city;
+            document.querySelectorAll('.city-btn').forEach(btn => {
+                if (btn.dataset.city === city) {
+                    btn.className = 'city-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-900 text-white cursor-pointer transition-all';
+                } else {
+                    btn.className = 'city-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 cursor-pointer transition-all';
+                }
+            });
+            refreshTenVacancies(true);
+        }
+
+        function applyFiltersAndRender() {
+            const query = document.getElementById('vacancy-search-input').value.trim().toLowerCase();
+            const listToRender = query
+                ? displayedVacancies.filter(v =>
+                    v.title.toLowerCase().includes(query) ||
+                    v.company.toLowerCase().includes(query) ||
+                    v.city.toLowerCase().includes(query) ||
+                    v.skills.some(s => s.toLowerCase().includes(query))
+                )
+                : displayedVacancies;
+
+            document.getElementById('vacancies-count-badge').textContent = listToRender.length;
+            const container = document.getElementById('vacancies-list');
+
+            if (listToRender.length === 0) {
+                container.innerHTML = `
+                    <div class="text-center py-10 px-4 bg-white rounded-2xl border border-slate-200 space-y-2">
+                        <p class="text-xs font-semibold text-slate-600">По запросу «${query}» среди текущих 10 вакансий ничего не найдено.</p>
+                        <button onclick="document.getElementById('vacancy-search-input').value=''; applyFiltersAndRender();" class="text-xs font-bold text-indigo-600 hover:underline cursor-pointer">Сбросить поиск</button>
+                    </div>`;
+                return;
+            }
+
+            container.innerHTML = listToRender.map((vac, idx) => {
+                const isSelected = vac.id === selectedVacancyId;
+                const score = bulkScores[vac.id];
+
+                let badgeHtml = `<span class="px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-slate-100 text-slate-400 shrink-0">#${idx + 1}</span>`;
+                if (typeof score === 'number') {
+                    const colorClass = score >= 75
+                        ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                        : score >= 45
+                            ? 'bg-amber-100 text-amber-800 border-amber-200'
+                            : 'bg-rose-100 text-rose-800 border-rose-200';
+                    badgeHtml = `<span class="px-2 py-0.5 rounded-lg text-xs font-extrabold border shrink-0 ${colorClass}">${score}%</span>`;
+                }
+
+                return `
+                    <div onclick="selectVacancy('${vac.id}')" class="p-3.5 rounded-2xl border transition-all cursor-pointer ${isSelected ? 'bg-indigo-50/70 border-indigo-500 ring-2 ring-indigo-500/15 shadow-xs' : 'bg-white border-slate-200 hover:border-indigo-300 hover:shadow-2xs'}">
+                        <div class="flex items-start justify-between gap-2">
+                            <h3 class="font-bold text-slate-900 text-xs sm:text-sm leading-snug">${vac.title}</h3>
+                            ${badgeHtml}
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-xs text-slate-600">
+                            <span class="inline-flex items-center px-1.5 py-0.2 rounded bg-rose-50 text-[#D6001C] font-extrabold text-[10px] border border-rose-200">hh.ru</span>
+                            <span class="font-semibold text-slate-800">${vac.company}</span>
+                            <span class="text-slate-300">•</span>
+                            <span class="text-slate-500">${vac.city}</span>
+                        </div>
+
+                        <div class="mt-1.5 flex items-center justify-between text-xs">
+                            <span class="font-bold text-slate-900">${vac.salary}</span>
+                            <span class="text-[11px] text-slate-400">${vac.schedule}</span>
+                        </div>
+
+                        <div class="flex flex-wrap gap-1 mt-2.5">
+                            ${vac.skills.slice(0, 5).map(skill =>
+                                `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-medium">${skill}</span>`
+                            ).join('')}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function selectVacancy(id) {
+            selectedVacancyId = id;
+            applyFiltersAndRender();
+            if (document.getElementById('resume-text').value.trim()) {
+                analyzeSelectedVacancy();
+            }
+        }
+
+        function submitManualVacancy(event) {
+            event.preventDefault();
+            const title = document.getElementById('custom-vac-title').value.trim();
+            const company = document.getElementById('custom-vac-company').value.trim();
+            const city = document.getElementById('custom-vac-city').value;
+            const salary = document.getElementById('custom-vac-salary').value.trim() || 'По договорённости';
+            const skillsRaw = document.getElementById('custom-vac-skills').value;
+            const desc = document.getElementById('custom-vac-desc').value.trim();
+
+            const skills = skillsRaw.split(',').map(s => s.trim()).filter(Boolean);
+            const newVac = {
+                id: 'manual-' + Date.now(),
+                title,
+                company,
+                city,
+                salary,
+                schedule: 'Стажировка / Гибкий график',
+                alternateUrl: `https://hh.kz/search/vacancy?text=${encodeURIComponent(title)}`,
+                skills: skills.length > 0 ? skills : extractSkillsFromText(`${title} ${desc}`),
+                description: desc
+            };
+
+            displayedVacancies.unshift(newVac);
+            if (displayedVacancies.length > 10) displayedVacancies.pop();
+            selectedVacancyId = newVac.id;
+            applyFiltersAndRender();
+            closeModal('add-vacancy-modal');
+            event.target.reset();
+            showToast(`Вакансия «${title}» добавлена в список!`, 'success');
+
+            if (document.getElementById('resume-text').value.trim()) {
+                analyzeSelectedVacancy();
+            }
+        }
+
+        // ==========================================
+        // 4. КЛИЕНТСКИЙ ПАРСИНГ РЕЗЮМЕ (.PDF, .DOCX, .TXT)
+        // ==========================================
+        function loadSampleResume(type) {
+            const textarea = document.getElementById('resume-text');
+            textarea.value = sampleResumes[type];
+
+            const fileNames = {
+                frontend: 'Alikhan_Frontend_React_Resume.pdf',
+                python: 'Aruzhan_Python_Data_AI_Resume.pdf',
+                qa: 'Sanzhar_QA_Analyst_Resume.docx',
+                smm: 'Dana_SMM_Business_Resume.pdf'
+            };
+
+            const badge = document.getElementById('uploaded-file-badge');
+            badge.classList.remove('hidden');
+            document.getElementById('uploaded-file-name').textContent = fileNames[type];
+
+            onResumeInput();
+            if (selectedVacancyId) {
+                analyzeSelectedVacancy();
+            }
+        }
+
+        async function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const badge = document.getElementById('uploaded-file-badge');
+            const nameEl = document.getElementById('uploaded-file-name');
+            const textarea = document.getElementById('resume-text');
+            badge.classList.remove('hidden');
+            nameEl.textContent = `Чтение: ${file.name}...`;
+
+            try {
+                let extractedText = '';
+                const lowerName = file.name.toLowerCase();
+
+                if (lowerName.endsWith('.txt')) {
+                    extractedText = await file.text();
+                } else if (lowerName.endsWith('.pdf')) {
+                    if (!window.pdfjsLib) throw new Error('PDF.js не загружен');
+                    const arrayBuffer = await file.arrayBuffer();
+                    const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                    const pages = [];
+                    for (let i = 1; i <= pdf.numPages; i++) {
+                        const page = await pdf.getPage(i);
+                        const content = await page.getTextContent();
+                        pages.push(content.items.map(item => item.str).join(' '));
+                    }
+                    extractedText = pages.join('\n\n').replace(/\s{2,}/g, ' ').trim();
+                } else if (lowerName.endsWith('.docx')) {
+                    if (!window.mammoth) throw new Error('Mammoth.js не загружен');
+                    const arrayBuffer = await file.arrayBuffer();
+                    const res = await window.mammoth.extractRawText({ arrayBuffer });
+                    extractedText = (res.value || '').trim();
+                } else {
+                    extractedText = await file.text();
+                }
+
+                if (!extractedText || extractedText.length < 15) {
+                    nameEl.textContent = file.name;
+                    showToast('Не удалось извлечь текст из файла (возможно, скан). Вставьте текст вручную.', 'error');
+                    textarea.focus();
+                    return;
+                }
+
+                textarea.value = extractedText;
+                nameEl.textContent = file.name;
+                onResumeInput();
+                showToast(`Резюме «${file.name}» успешно распознано!`, 'success');
+
+                if (selectedVacancyId) {
+                    analyzeSelectedVacancy();
+                }
+            } catch (err) {
+                nameEl.textContent = file.name;
+                showToast('Ошибка при чтении файла. Вставьте текст резюме вручную.', 'error');
+            }
+        }
+
+        function clearResume() {
+            document.getElementById('resume-text').value = '';
+            document.getElementById('uploaded-file-badge').classList.add('hidden');
+            document.getElementById('detected-skills-box').classList.add('hidden');
+            bulkScores = {};
+            applyFiltersAndRender();
+            updateStepProgress(1);
+        }
+
+        function onResumeInput() {
+            const text = document.getElementById('resume-text').value.trim();
+            const skillsBox = document.getElementById('detected-skills-box');
+            const tagsContainer = document.getElementById('student-skill-tags');
+            const wordCountEl = document.getElementById('resume-word-count');
+
+            if (!text) {
+                skillsBox.classList.add('hidden');
+                return;
+            }
+
+            const words = text.split(/\s+/).length;
+            wordCountEl.textContent = `${words} слов`;
+
+            const found = extractSkillsFromText(text);
+            skillsBox.classList.remove('hidden');
+            if (found.length > 0) {
+                tagsContainer.innerHTML = found.map(skill =>
+                    `<span class="px-2 py-0.5 rounded-md bg-indigo-100/80 text-indigo-800 text-[11px] font-semibold">${skill}</span>`
+                ).join('');
+            } else {
+                tagsContainer.innerHTML = `<span class="text-[11px] text-slate-400">Ключевые термины будут сопоставлены с вакансией...</span>`;
+            }
+
+            updateStepProgress(2);
+        }
+
+        function extractSkillsFromText(text) {
+            const dictionary = [
+                'Python', 'JavaScript', 'TypeScript', 'React', 'Next.js', 'Vue', 'Angular',
+                'Java', 'C#', 'C++', 'Go', 'PHP', 'HTML', 'CSS', 'Tailwind CSS',
+                'SQL', 'PostgreSQL', 'MySQL', 'Pandas', 'NumPy', 'Power BI',
+                'Excel', 'Git', 'GitHub', 'Docker', 'Linux', 'REST API', 'FastAPI', 'Django', 'Node.js',
+                'Figma', 'UI/UX', 'Дизайн', 'Прототипирование',
+                'Тестирование', 'QA', 'Postman', 'Jira', 'BPMN', 'UML', 'Системный анализ',
+                'LLM', 'NLP', 'RAG', 'Machine Learning', 'ML', 'AI',
+                '1С', 'CRM', 'SMM', 'Маркетинг', 'Копирайтинг', 'Контент', 'Аналитика'
+            ];
+            return dictionary.filter(skill => {
+                const esc = skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                return new RegExp(`(^|[^a-zа-яё0-9])${esc}([^a-zа-яё0-9]|$)`, 'i').test(text);
+            });
+        }
+
+        // ==========================================
+        // 5. ИИ-СКОРИНГ РЕЗЮМЕ (50% HARD SKILLS + 30% ОПЫТ + 20% ОБРАЗОВАНИЕ/ФОРМАТ)
+        // ==========================================
+        const synonymsDict = {
+            'javascript': ['javascript', 'js', 'es6', 'ecmascript'],
+            'typescript': ['typescript', 'ts', 'типизация'],
+            'react': ['react', 'reactjs', 'next.js', 'react native'],
+            'vue': ['vue', 'vue.js', 'vuex'],
+            'python': ['python', 'py', 'питон', 'pandas', 'numpy', 'fastapi', 'django'],
+            'sql': ['sql', 'postgresql', 'mysql', 'базы данных', 'баз данных', 'бд', 'join'],
+            'postgresql': ['postgresql', 'postgres', 'sql', 'бд'],
+            'figma': ['figma', 'фигма', 'ui/ux', 'дизайн', 'прототипирование'],
+            'ui/ux': ['ui/ux', 'figma', 'дизайн', 'интерфейс', 'прототипирование'],
+            'дизайн': ['дизайн', 'figma', 'ui/ux', 'canva', 'визуал'],
+            'qa': ['qa', 'тестирование', 'тест-кейс', 'баг-репорт', 'чек-лист', 'postman'],
+            'тестирование': ['тестирование', 'qa', 'тест-кейс', 'чек-лист', 'баг-репорт'],
+            'ml': ['ml', 'machine learning', 'ai', 'нейросети', 'llm', 'nlp', 'scikit-learn'],
+            'machine learning': ['machine learning', 'ml', 'ai', 'нейросети', 'scikit-learn'],
+            'ai': ['ai', 'ml', 'нейросети', 'llm', 'ии', 'искусственный интеллект'],
+            'llm': ['llm', 'нейросети', 'ai', 'nlp', 'rag', 'gemini', 'openai'],
+            'smm': ['smm', 'маркетинг', 'контент', 'копирайтинг', 'соцсет', 'сторис'],
+            'маркетинг': ['маркетинг', 'smm', 'контент', 'копирайтинг', 'аналитика'],
+            'копирайтинг': ['копирайтинг', 'тексты', 'посты', 'smm', 'контент'],
+            'git': ['git', 'github', 'gitlab'],
+            'rest api': ['rest api', 'api', 'fetch', 'axios', 'json', 'postman'],
+            'html': ['html', 'html5', 'вёрстка', 'верстка'],
+            'css': ['css', 'css3', 'tailwind', 'scss'],
+            'excel': ['excel', 'таблицы', 'сводные таблицы'],
+            'pandas': ['pandas', 'numpy', 'python', 'анализ данных']
+        };
+
+        async function analyzeSelectedVacancy() {
+            const resumeText = document.getElementById('resume-text').value.trim();
+            if (!resumeText) {
+                showToast('Сначала загрузите или выберите резюме студента слева!', 'error');
+                document.getElementById('resume-text').focus();
+                return;
+            }
+
+            const vacancy = displayedVacancies.find(v => v.id === selectedVacancyId) || displayedVacancies[0];
+            if (!vacancy) return;
+            selectedVacancyId = vacancy.id;
+
+            document.getElementById('ai-empty-state').classList.add('hidden');
+            document.getElementById('ai-output-state').classList.add('hidden');
+            document.getElementById('ai-loading-state').classList.remove('hidden');
+            updateStepProgress(3);
+
+            await new Promise(r => setTimeout(r, 320));
+
+            let result;
+            try {
+                result = await callGeminiAnalyzer(resumeText, vacancy);
+                result.engineUsed = 'Gemini 2.5 Flash AI';
+            } catch (e) {
+                result = computeSemanticMatch(resumeText, vacancy);
+                result.engineUsed = 'CareerMatch Semantic NLP';
+            }
+
+            bulkScores[vacancy.id] = result.matchScore;
+            applyFiltersAndRender();
+            renderAiOutput(result, vacancy);
+        }
+
+        async function callGeminiAnalyzer(resumeText, vacancy) {
+            const apiKey = "";
+            if (!apiKey) throw new Error('No key in client');
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+            const systemPrompt = document.getElementById('system-prompt-text').textContent;
+
+            const userQuery = `РЕЗЮМЕ СТУДЕНТА:\n"""\n${resumeText}\n"""\n\nВАКАНСИЯ:\nДолжность: ${vacancy.title}\nКомпания: ${vacancy.company} (${vacancy.city})\nНавыки: ${vacancy.skills.join(', ')}\nОписание: ${vacancy.description}`;
+
+            const response = await fetch(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    contents: [{ parts: [{ text: userQuery }] }],
+                    systemInstruction: { parts: [{ text: systemPrompt }] },
+                    generationConfig: { responseMimeType: "application/json", temperature: 0.2 }
+                })
+            });
+
+            if (!response.ok) throw new Error('Gemini error');
+            const data = await response.json();
+            return JSON.parse(data.candidates[0].content.parts[0].text);
+        }
+
+        function computeSemanticMatch(resumeText, vacancy) {
+            const lowerResume = resumeText.toLowerCase();
+            const fullVacText = `${vacancy.title} ${vacancy.description}`.toLowerCase();
+
+            const targetSkills = vacancy.skills && vacancy.skills.length > 0
+                ? [...vacancy.skills]
+                : extractSkillsFromText(fullVacText);
+
+            const matched = [];
+            const missing = [];
+
+            targetSkills.forEach(skill => {
+                const key = skill.toLowerCase();
+                const variants = synonymsDict[key] || [key];
+                const found = variants.some(v => {
+                    const esc = v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                    if (v.length <= 3 && /^[a-z0-9]+$/i.test(v)) {
+                        return new RegExp(`(^|[^a-zа-яё0-9])${esc}([^a-zа-яё0-9]|$)`, 'i').test(lowerResume);
+                    }
+                    return lowerResume.includes(v);
+                });
+                if (found) matched.push(skill);
+                else missing.push(skill);
+            });
+
+            // 1. Hard Skills и стек технологий (50%)
+            const stopWords = new Set(['опыт', 'работы', 'знание', 'умение', 'задачи', 'требования', 'условия', 'компании', 'график', 'команде', 'будет', 'плюсом', 'навыки', 'рабочий', 'день']);
+            const vacTokens = fullVacText
+                .replace(/[^a-zа-яё0-9+#\s-]/gi, ' ')
+                .split(/\s+/)
+                .filter(w => w.length >= 4 && !stopWords.has(w));
+
+            const uniqueTerms = [...new Set(vacTokens)];
+            const matchedTerms = uniqueTerms.filter(t => lowerResume.includes(t));
+            const lexicalRatio = uniqueTerms.length > 0 ? matchedTerms.length / uniqueTerms.length : 0;
+            const skillRatio = targetSkills.length > 0 ? matched.length / targetSkills.length : 0;
+
+            const hardSkillsScore = Math.min(98, Math.round((skillRatio * 0.78 + lexicalRatio * 0.22) * 100));
+
+            // 2. Опыт, стажировки и пет-проекты (30%)
+            const hasProjects = /(проект|пет-проект|хакатон|github|портфолио|курсов|кейс|разработк|бизнес-клуб)/i.test(lowerResume);
+            const hasPractice = /(стажировк|опыт|тестировал|редактор|призёр|призер|составил|рост)/i.test(lowerResume);
+            const hasMetrics = /(\d+\s*(тест|баг|проект|человек|%|семестр))/i.test(lowerResume);
+
+            let experienceScore = 15;
+            if (matched.length > 0) {
+                experienceScore += 30;
+                if (hasProjects) experienceScore += 24;
+                if (hasPractice) experienceScore += 18;
+                if (hasMetrics) experienceScore += 10;
+            } else {
+                if (hasProjects) experienceScore += 10;
+                if (hasPractice) experienceScore += 8;
+            }
+            experienceScore = Math.min(97, experienceScore);
+
+            // 3. Образование, языки и формат работы (20%)
+            const hasUniversity = /(университет|вуз|курс|бакалавр|студент|муит|iitu|кбту|kbtu|satbayev|нархоз|кимэп|колледж)/i.test(lowerResume);
+            const hasLang = /(английск|english|b1|b2|c1|казахский|русский)/i.test(lowerResume);
+            const cityMatch = vacancy.city.toLowerCase().includes('удалённо') ||
+                lowerResume.includes('удалённо') ||
+                lowerResume.includes('удаленно') ||
+                lowerResume.includes(vacancy.city.toLowerCase());
+
+            let educationScore = 25;
+            if (hasUniversity) educationScore += 35;
+            if (hasLang) educationScore += 20;
+            if (cityMatch) educationScore += 17;
+            educationScore = Math.min(97, educationScore);
+
+            let totalScore = Math.round(hardSkillsScore * 0.50 + experienceScore * 0.30 + educationScore * 0.20);
+            if (matched.length === 0) {
+                totalScore = Math.min(totalScore, 22);
+            }
+            totalScore = Math.min(97, Math.max(10, totalScore));
+
+            const verdictTitle = totalScore >= 75
+                ? `Высокое совпадение (${totalScore}%)`
+                : totalScore >= 45
+                    ? `Средняя база (${totalScore}%)`
+                    : `Низкая совместимость (${totalScore}%)`;
+
+            const recruiterSummary = totalScore >= 75
+                ? `Отличный матч! Профиль студента уверенно закрывает требования «${vacancy.title}» в ${vacancy.company}: подтверждены ключевые навыки (${matched.join(', ')}), а учебные/пет-проекты и профильное образование повышают шансы на приглашение на интервью.`
+                : totalScore >= 45
+                    ? `Хорошая стартовая база для «${vacancy.title}»: совпадают ${matched.join(', ') || 'базовые компетенции'}, однако не хватает ${missing.slice(0, 3).join(', ')}. Рекомендуется доработать резюме перед откликом.`
+                    : `Резюме слабо соответствует требованиям «${vacancy.title}» (совпало ${matched.length} из ${targetSkills.length} ключевых требований). Для этой позиции требуется другой профильный стек.`;
+
+            const resumeTips = [
+                missing.length > 0
+                    ? `Добавьте или подтяните недостающие ключевые навыки вакансии: ${missing.slice(0, 3).join(', ')}.`
+                    : `Поднимите блок с ключевыми технологиями (${matched.slice(0, 3).join(', ')}) в верхнюю часть резюме.`,
+                `Опишите 1–2 пет-проекта или курсовые работы в формате «Задача → Инструменты → Результат».`,
+                `Укажите желаемую должность «${vacancy.title}» и готовность к формату «${vacancy.schedule}» для точного попадания в фильтры HR.`
+            ];
+
+            const coverLetter = `Здравствуйте!\n\nМеня заинтересовала вакансия «${vacancy.title}» в компании ${vacancy.company}.\nЯ студент профильного направления с практической подготовкой в области ${matched.length > 0 ? matched.join(', ') : 'современных цифровых технологий'}, а также опытом реализации учебных и проектных задач.\n\nБуду рад(а) выполнить тестовое задание и обсудить мой опыт на собеседовании.\n\nС уважением, кандидат с hh.ru`;
+
+            return {
+                matchScore: totalScore,
+                breakdown: { hardSkillsScore, experienceScore, educationScore },
+                verdictTitle,
+                matchedSkills: matched.length > 0 ? matched : ['Прямых совпадений по навыкам не найдено'],
+                missingSkills: missing,
+                recruiterSummary,
+                resumeTips,
+                coverLetter
+            };
+        }
+
+        function renderAiOutput(result, vacancy) {
+            document.getElementById('ai-loading-state').classList.add('hidden');
+            document.getElementById('ai-output-state').classList.remove('hidden');
+
+            document.getElementById('ai-engine-badge').innerHTML = `
+                <i data-lucide="sparkles" class="w-3.5 h-3.5 text-indigo-600"></i>
+                <span>${result.engineUsed}</span>
+            `;
+            document.getElementById('hh-external-link').href = vacancy.alternateUrl || 'https://hh.kz';
+
+            const score = Math.min(100, Math.max(0, result.matchScore));
+            const circle = document.getElementById('score-circle');
+            const scoreNumEl = document.getElementById('score-number');
+            const badgeEl = document.getElementById('match-verdict-badge');
+
+            // Цвет прогресс-бара и бейджа зависит от балла
+            let strokeColor = '#10B981';
+            let badgeClasses = 'bg-emerald-100 text-emerald-800';
+            if (score < 45) {
+                strokeColor = '#EF4444';
+                badgeClasses = 'bg-rose-100 text-rose-800';
+            } else if (score < 75) {
+                strokeColor = '#F59E0B';
+                badgeClasses = 'bg-amber-100 text-amber-800';
+            }
+
+            circle.style.stroke = strokeColor;
+            const circumference = 263.89;
+            const offset = circumference - (score / 100) * circumference;
+
+            circle.style.strokeDashoffset = circumference;
+            setTimeout(() => {
+                circle.style.strokeDashoffset = offset;
+            }, 40);
+
+            let currentNum = 0;
+            const stepDelay = Math.max(10, Math.floor(650 / (score || 1)));
+            const timer = setInterval(() => {
+                currentNum += 1;
+                if (currentNum >= score) {
+                    currentNum = score;
+                    clearInterval(timer);
+                }
+                scoreNumEl.textContent = `${currentNum}%`;
+            }, stepDelay);
+
+            const bd = result.breakdown;
+            document.getElementById('breakdown-skills-val').textContent = `${bd.hardSkillsScore}%`;
+            document.getElementById('breakdown-skills-bar').style.width = `${bd.hardSkillsScore}%`;
+            document.getElementById('breakdown-exp-val').textContent = `${bd.experienceScore}%`;
+            document.getElementById('breakdown-exp-bar').style.width = `${bd.experienceScore}%`;
+            document.getElementById('breakdown-edu-val').textContent = `${bd.educationScore}%`;
+            document.getElementById('breakdown-edu-bar').style.width = `${bd.educationScore}%`;
+
+            badgeEl.className = `inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold mb-1 ${badgeClasses}`;
+            badgeEl.textContent = result.verdictTitle;
+
+            document.getElementById('analyzed-job-title').textContent = vacancy.title;
+            document.getElementById('analyzed-job-company').textContent = `${vacancy.company} • ${vacancy.city}`;
+            document.getElementById('full-vacancy-desc').textContent = vacancy.description;
+
+            document.getElementById('matched-skills-list').innerHTML = result.matchedSkills.map(s =>
+                `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">
+                    <i data-lucide="check" class="w-3 h-3"></i>${s}
+                </span>`
+            ).join('');
+
+            const missingEl = document.getElementById('missing-skills-list');
+            if (result.missingSkills && result.missingSkills.length > 0) {
+                missingEl.innerHTML = result.missingSkills.map(s =>
+                    `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold">
+                        <i data-lucide="plus" class="w-3 h-3"></i>${s}
+                    </span>`
+                ).join('');
+            } else {
+                missingEl.innerHTML = `<span class="text-xs text-emerald-600 font-medium">Все ключевые навыки вакансии подтверждены в резюме!</span>`;
+            }
+
+            document.getElementById('ai-summary-text').textContent = result.recruiterSummary;
+            document.getElementById('ai-tips-list').innerHTML = result.resumeTips.map(tip =>
+                `<li class="flex items-start gap-2 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                    <span class="w-1.5 h-1.5 rounded-full bg-indigo-500 mt-1.5 shrink-0"></span>
+                    <span>${tip}</span>
+                </li>`
+            ).join('');
+
+            document.getElementById('cover-letter-box').textContent = result.coverLetter;
+            lastAnalyzedContext = {
+                vacancy,
+                score,
+                coverLetter: result.coverLetter
+            };
+            lucide.createIcons();
+        }
+
+        // Ранжирование всех 10 текущих вакансий по % совпадения
+        async function rankAllDisplayedVacancies() {
+            const resumeText = document.getElementById('resume-text').value.trim();
+            if (!resumeText) {
+                showToast('Сначала загрузите или выберите резюме студента слева!', 'error');
+                document.getElementById('resume-text').focus();
+                return;
+            }
+
+            const btn = document.getElementById('rank-all-btn');
+            const originalHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = `<i data-lucide="loader-2" class="w-4 h-4 animate-spin text-amber-300"></i><span>ИИ ранжирует все 10 вакансий...</span>`;
+            lucide.createIcons();
+
+            await new Promise(r => setTimeout(r, 260));
+
+            displayedVacancies.forEach(vac => {
+                const res = computeSemanticMatch(resumeText, vac);
+                bulkScores[vac.id] = res.matchScore;
+            });
+
+            displayedVacancies.sort((a, b) => (bulkScores[b.id] || 0) - (bulkScores[a.id] || 0));
+            selectedVacancyId = displayedVacancies[0]?.id || null;
+
+            btn.disabled = false;
+            btn.innerHTML = originalHtml;
+            lucide.createIcons();
+
+            applyFiltersAndRender();
+            analyzeSelectedVacancy();
+            showToast('Все 10 вакансий оценены и отсортированы от лучшего % совпадения!', 'success');
+        }
+
+        // ==========================================
+        // 6. ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ИНТЕРФЕЙСА
+        // ==========================================
+        function updateStepProgress(activeStep) {
+            for (let i = 1; i <= 3; i++) {
+                const badge = document.getElementById(`step-badge-${i}`);
+                const circle = badge.querySelector('span');
+                if (i <= activeStep) {
+                    badge.className = 'flex items-center gap-1.5 font-semibold text-indigo-600';
+                    circle.className = 'w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center text-[11px] font-bold';
+                } else {
+                    badge.className = 'flex items-center gap-1.5 font-medium text-slate-500';
+                    circle.className = 'w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-[11px] font-bold';
+                }
+            }
+        }
+
+        function openModal(id) {
+            document.getElementById(id).classList.remove('hidden');
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.add('hidden');
+        }
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgClass = type === 'error' ? 'bg-rose-600' : 'bg-slate-900';
+            toast.className = `${bgClass} text-white px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2 pointer-events-auto transition-all`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 3400);
+        }
+
+        function copyTextToClipboard(text, successMsg) {
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                showToast(successMsg, 'success');
+            } catch (err) {
+                showToast('Не удалось скопировать текст', 'error');
+            }
+            document.body.removeChild(textarea);
+        }
+
+        function copyCoverLetter() {
+            const text = document.getElementById('cover-letter-box').textContent;
+            if (text) copyTextToClipboard(text, 'Сопроводительное письмо скопировано!');
+        }
+
+        function triggerBlobDownload(blob, filename) {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+
+        function sanitizeFilePart(str) {
+            return (str || 'Document')
+                .replace(/[\\/:*?"<>|]/g, '')
+                .replace(/\s+/g, '_')
+                .slice(0, 42);
+        }
+
+        // Генерация и скачивание полноценного документа Microsoft Word (.docx) для печати на А4
+        async function downloadCoverLetterDocx() {
+            const letterText = document.getElementById('cover-letter-box').textContent.trim();
+            if (!letterText) {
+                showToast('Сначала выполните ИИ-анализ вакансии, чтобы сформировать письмо!', 'error');
+                return;
+            }
+
+            const vacancy = lastAnalyzedContext?.vacancy || displayedVacancies.find(v => v.id === selectedVacancyId) || {
+                title: 'Вакансия_hh_ru',
+                company: 'Компания',
+                city: 'Алматы / Удалённо'
+            };
+            const score = lastAnalyzedContext?.score ?? bulkScores[vacancy.id] ?? 0;
+            const dateStr = new Date().toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+            const baseFilename = `Cover_Letter_${sanitizeFilePart(vacancy.title)}_${sanitizeFilePart(vacancy.company)}`;
+
+            try {
+                if (window.docx) {
+                    const {
+                        Document, Packer, Paragraph, TextRun, AlignmentType,
+                        BorderStyle, Footer, PageNumber
+                    } = window.docx;
+
+                    const bodyParagraphs = letterText
+                        .split(/\n+/)
+                        .map(line => line.trim())
+                        .filter(Boolean)
+                        .map(line => new Paragraph({
+                            alignment: AlignmentType.JUSTIFIED,
+                            spacing: { after: 180, line: 276 }, // межстрочный интервал 1.15
+                            children: [
+                                new TextRun({
+                                    text: line,
+                                    font: 'Times New Roman',
+                                    size: 24, // 12 pt (в half-points)
+                                    color: '1E293B'
+                                })
+                            ]
+                        }));
+
+                    const doc = new Document({
+                        sections: [{
+                            properties: {
+                                page: {
+                                    size: { width: 11906, height: 16838 }, // Формат А4
+                                    margin: { top: 1134, right: 1134, bottom: 1134, left: 1701 } // Поля ГОСТ/А4: левое 3 см, остальные 2 см
+                                }
+                            },
+                            footers: {
+                                default: new Footer({
+                                    children: [
+                                        new Paragraph({
+                                            alignment: AlignmentType.RIGHT,
+                                            border: {
+                                                top: { color: 'CBD5E1', space: 4, style: BorderStyle.SINGLE, size: 6 }
+                                            },
+                                            children: [
+                                                new TextRun({
+                                                    text: `Сформировано в CareerMatch AI • ${dateStr}   |   Стр. `,
+                                                    font: 'Calibri',
+                                                    size: 18,
+                                                    color: '64748B'
+                                                }),
+                                                new TextRun({
+                                                    children: [PageNumber.CURRENT],
+                                                    font: 'Calibri',
+                                                    size: 18,
+                                                    color: '64748B'
+                                                })
+                                            ]
+                                        })
+                                    ]
+                                })
+                            },
+                            children: [
+                                // Заголовок документа
+                                new Paragraph({
+                                    alignment: AlignmentType.CENTER,
+                                    spacing: { after: 80 },
+                                    children: [
+                                        new TextRun({
+                                            text: 'СОПРОВОДИТЕЛЬНОЕ ПИСЬМО',
+                                            bold: true,
+                                            font: 'Times New Roman',
+                                            size: 30, // 15 pt
+                                            color: '0F172A'
+                                        })
+                                    ]
+                                }),
+                                // Подзаголовок
+                                new Paragraph({
+                                    alignment: AlignmentType.CENTER,
+                                    spacing: { after: 280 },
+                                    border: {
+                                        bottom: { color: '4F46E5', space: 8, style: BorderStyle.SINGLE, size: 12 }
+                                    },
+                                    children: [
+                                        new TextRun({
+                                            text: 'Сгенерировано в CareerMatch AI для отклика на hh.ru',
+                                            italics: true,
+                                            font: 'Times New Roman',
+                                            size: 21,
+                                            color: '475569'
+                                        })
+                                    ]
+                                }),
+                                // Блок метаданных
+                                new Paragraph({
+                                    spacing: { after: 80 },
+                                    children: [
+                                        new TextRun({ text: 'Вакансия: ', bold: true, font: 'Times New Roman', size: 23, color: '0F172A' }),
+                                        new TextRun({ text: vacancy.title, font: 'Times New Roman', size: 23, color: '1E293B' })
+                                    ]
+                                }),
+                                new Paragraph({
+                                    spacing: { after: 80 },
+                                    children: [
+                                        new TextRun({ text: 'Компания: ', bold: true, font: 'Times New Roman', size: 23, color: '0F172A' }),
+                                        new TextRun({ text: vacancy.company, font: 'Times New Roman', size: 23, color: '1E293B' })
+                                    ]
+                                }),
+                                new Paragraph({
+                                    spacing: { after: 80 },
+                                    children: [
+                                        new TextRun({ text: 'Город / формат: ', bold: true, font: 'Times New Roman', size: 23, color: '0F172A' }),
+                                        new TextRun({ text: `${vacancy.city} (${vacancy.schedule || 'Стажировка / Гибкий график'})`, font: 'Times New Roman', size: 23, color: '1E293B' })
+                                    ]
+                                }),
+                                new Paragraph({
+                                    spacing: { after: 80 },
+                                    children: [
+                                        new TextRun({ text: 'Процент релевантности резюме (AI Match): ', bold: true, font: 'Times New Roman', size: 23, color: '0F172A' }),
+                                        new TextRun({ text: `${score}%`, bold: true, font: 'Times New Roman', size: 23, color: '059669' })
+                                    ]
+                                }),
+                                new Paragraph({
+                                    spacing: { after: 280 },
+                                    border: {
+                                        bottom: { color: 'CBD5E1', space: 8, style: BorderStyle.SINGLE, size: 6 }
+                                    },
+                                    children: [
+                                        new TextRun({ text: 'Дата формирования: ', bold: true, font: 'Times New Roman', size: 23, color: '0F172A' }),
+                                        new TextRun({ text: dateStr, font: 'Times New Roman', size: 23, color: '1E293B' })
+                                    ]
+                                }),
+                                // Основной текст письма
+                                ...bodyParagraphs
+                            ]
+                        }]
+                    });
+
+                    const blob = await Packer.toBlob(doc);
+                    triggerBlobDownload(blob, `${baseFilename}.docx`);
+                    showToast(`Документ «${baseFilename}.docx» сохранён для Word!`, 'success');
+                    return;
+                }
+            } catch (err) {
+                console.warn('docx.js fallback triggered:', err);
+            }
+
+            // Резервный Word-совместимый HTML-документ (.doc), если CDN docx.js заблокирован
+            const paragraphsHtml = letterText
+                .split(/\n+/)
+                .map(line => line.trim())
+                .filter(Boolean)
+                .map(line => `<p style="margin:0 0 10pt 0; text-align:justify; line-height:1.15;">${line}</p>`)
+                .join('');
+
+            const wordHtml = `
+                <html xmlns:o="urn:schemas-microsoft-com:office:office"
+                      xmlns:w="urn:schemas-microsoft-com:office:word"
+                      xmlns="http://www.w3.org/TR/REC-html40">
+                <head><meta charset="utf-8"><title>Сопроводительное письмо</title></head>
+                <body style="font-family:'Times New Roman',serif; font-size:12pt; color:#1E293B;">
+                    <h2 style="text-align:center; margin-bottom:4pt;">СОПРОВОДИТЕЛЬНОЕ ПИСЬМО</h2>
+                    <p style="text-align:center; font-style:italic; color:#475569; margin-top:0; border-bottom:1.5pt solid #4F46E5; padding-bottom:8pt;">
+                        Сгенерировано в CareerMatch AI для отклика на hh.ru
+                    </p>
+                    <p style="margin:4pt 0;"><b>Вакансия:</b> ${vacancy.title}</p>
+                    <p style="margin:4pt 0;"><b>Компания:</b> ${vacancy.company}</p>
+                    <p style="margin:4pt 0;"><b>Город / формат:</b> ${vacancy.city}</p>
+                    <p style="margin:4pt 0;"><b>Процент релевантности резюме:</b> ${score}%</p>
+                    <p style="margin:4pt 0 14pt 0; border-bottom:1pt solid #CBD5E1; padding-bottom:8pt;"><b>Дата формирования:</b> ${dateStr}</p>
+                    ${paragraphsHtml}
+                    <p style="margin-top:24pt; font-size:10pt; color:#64748B; border-top:1pt solid #CBD5E1; padding-top:6pt;">
+                        Документ подготовлен в CareerMatch AI • ${dateStr}
+                    </p>
+                </body>
+                </html>`;
+
+            const docBlob = new Blob(['\ufeff', wordHtml], { type: 'application/msword;charset=utf-8' });
+            triggerBlobDownload(docBlob, `${baseFilename}.doc`);
+            showToast(`Документ «${baseFilename}.doc» сохранён для Microsoft Word!`, 'success');
+        }
+
+        // Прямая печать оформленного листа А4 из браузера
+        function printCoverLetter() {
+            const letterText = document.getElementById('cover-letter-box').textContent.trim();
+            if (!letterText) {
+                showToast('Сначала сформируйте сопроводительное письмо!', 'error');
+                return;
+            }
+            const vacancy = lastAnalyzedContext?.vacancy || displayedVacancies.find(v => v.id === selectedVacancyId) || {
+                title: 'Вакансия hh.ru',
+                company: 'Компания',
+                city: 'Алматы'
+            };
+            const score = lastAnalyzedContext?.score ?? bulkScores[vacancy.id] ?? 0;
+            const dateStr = new Date().toLocaleDateString('ru-RU');
+
+            const printWin = window.open('', '_blank', 'width=820,height=900');
+            if (!printWin) {
+                showToast('Разрешите всплывающие окна или скачайте файл в Word (.docx)', 'error');
+                return;
+            }
+            const paragraphsHtml = letterText
+                .split(/\n+/)
+                .map(line => line.trim())
+                .filter(Boolean)
+                .map(line => `<p>${line}</p>`)
+                .join('');
+
+            printWin.document.write(`
+                <!DOCTYPE html>
+                <html lang="ru">
+                <head>
+                    <meta charset="UTF-8">
+                    <title>Сопроводительное письмо — ${vacancy.title}</title>
+                    <style>
+                        @page { size: A4; margin: 20mm 20mm 20mm 30mm; }
+                        body { font-family: 'Times New Roman', serif; font-size: 12pt; line-height: 1.35; color: #0f172a; }
+                        h1 { font-size: 15pt; text-align: center; margin: 0 0 4pt 0; letter-spacing: 0.5pt; }
+                        .sub { text-align: center; font-style: italic; color: #475569; font-size: 10.5pt; border-bottom: 1.5pt solid #4f46e5; padding-bottom: 8pt; margin-bottom: 14pt; }
+                        .meta { font-size: 11pt; margin-bottom: 14pt; border-bottom: 1pt solid #cbd5e1; padding-bottom: 10pt; }
+                        .meta div { margin-bottom: 3pt; }
+                        p { margin: 0 0 10pt 0; text-align: justify; }
+                        .footer { margin-top: 28pt; font-size: 9.5pt; color: #64748b; border-top: 1pt solid #cbd5e1; padding-top: 6pt; text-align: right; }
+                    </style>
+                </head>
+                <body>
+                    <h1>СОПРОВОДИТЕЛЬНОЕ ПИСЬМО</h1>
+                    <div class="sub">Сгенерировано в CareerMatch AI для отклика на hh.ru</div>
+                    <div class="meta">
+                        <div><b>Вакансия:</b> ${vacancy.title}</div>
+                        <div><b>Компания:</b> ${vacancy.company}</div>
+                        <div><b>Город / формат:</b> ${vacancy.city}</div>
+                        <div><b>Процент релевантности резюме:</b> ${score}%</div>
+                        <div><b>Дата формирования:</b> ${dateStr}</div>
+                    </div>
+                    ${paragraphsHtml}
+                    <div class="footer">Подготовлено в CareerMatch AI • ${dateStr}</div>
+                </body>
+                </html>
+            `);
+            printWin.document.close();
+            printWin.focus();
+            setTimeout(() => printWin.print(), 250);
+        }
+
+        function copySystemPrompt() {
+            const text = document.getElementById('system-prompt-text').textContent;
+            copyTextToClipboard(text, 'Системный промпт скопирован!');
+        }
+
+        // Инициализация при загрузке страницы
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            refreshTenVacancies(true);
+        });
+    </script>
+</body>
+</html>
